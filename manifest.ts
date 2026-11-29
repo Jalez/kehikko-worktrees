@@ -37,7 +37,7 @@ export const HELP = {
         'Clean up merged worktrees automatically (in the header, on unless you turn it off) removes a worktree once its request is merged, its last commit is in the merged branch, it has no changes, nothing unpushed and no session working in it. Anything else is listed as kept, with the reason.',
         'Clean up merged in the footer does the same now. Remove on a row removes that one worktree after you confirm; git refuses one with changes.',
         'Rescan reads every repository again and measures sizes again; Prune makes git forget worktrees whose folders are gone.',
-        'Sizes are measured seldom and in the background (through Queue when it is on this computer), never while you wait.',
+        'Sizes are measured seldom and in the background (through the work queue when a module on this computer provides one), never while you wait.',
       ],
     },
     {
@@ -109,8 +109,10 @@ export const MANIFEST: Manifest = manifestSchema.parse({
      * - agents:message — `messages.tell`, telling the sessions at a project's place that a worktree
      *   was removed, and `projects.mine` (protocol 2.77.0), the projects it was shown before a restart.
      * - state:keep — the kept view (protocol 2.70.0): the scroll and the header's switch.
+     * - services:read — `services.find` (protocol 2.81.0), asked by the server for `work.queue`: whose
+     *   program the sizes are measured through, found by service, never by a module's name or folder.
      */
-    uses: ['agents:message', 'state:keep'],
+    uses: ['agents:message', 'state:keep', 'services:read'],
     /* It takes writes (remove, clean up, the toggle): framed on its real origin. */
     storage: true,
     prompt: false,

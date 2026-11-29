@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 
 import { changeOf, changesOf, factsOf, forgeOf, linkedWorktrees, parseDu, processCwds, reposIn, run, type Forge, type Listed, type Runner } from './git.ts'
 import { Machine, markProject } from './machine.ts'
 import { decide, freedSaid, keptSaid, toldSaid, type Change, type Facts, type Removal, type Row, type State } from './rule.ts'
+import { askedProviders, findQueueCli } from './workQueue.ts'
 
 /**
  * The scan, the sizes, the removals and the automatic cleanup, for every project this module knows.
@@ -13,7 +14,7 @@ import { decide, freedSaid, keptSaid, toldSaid, type Change, type Facts, type Re
  *   by itself every `SCAN_EVERY_MS` while there are projects, and when the person presses Rescan.
  * - Sizes are heavy (`du`), so they are measured apart from the scan, in one batch, for worktrees
  *   never measured or measured longer than `SIZE_EVERY_MS` ago, never on a page's read: through
- *   Queue's CLI when it is on this computer (one queued task), else at the lowest priority.
+ *   the work queue's CLI when a module provides one (one queued task), else at the lowest priority.
  * - The automatic cleanup runs after each scan when it is on: each worktree the scan found
  *   reclaimable is read and decided again just before `git worktree remove`, then its local branch
  *   goes with `git branch -D` (its commits are in the merged target, which the rule checked). Never a
@@ -34,8 +35,8 @@ export interface ScanDeps {
   now?: () => number
   /** Tell the agent sessions at a project's last known place (`messages.tell`). */
   tell?: (project: string, place: Place, text: string) => Promise<void>
-  /** Queue's CLI, when it is on this computer; null to measure here. */
-  queueCli?: () => string | null
+  /** The work queue's CLI, or null to measure here. Left out: whoever the host says provides one (`workQueue.ts`). */
+  queueCli?: () => Promise<string | null>
   /** Whether to fetch before reading. The tests do not. */
   fetch?: boolean
   log?: (line: string) => void
@@ -45,12 +46,6 @@ export interface ScanDeps {
 export interface Place {
   epic?: string
   kehikko?: string
-}
-
-/** Queue's CLI, where Kehikot installs it, or null. */
-export function findQueueCli(machine: Machine): string | null {
-  const cli = join(dirname(machine.dir), 'installed', 'kehikot.queue', 'bin', 'kehikot-queue')
-  return existsSync(cli) ? cli : null
 }
 
 interface Held {
@@ -250,7 +245,7 @@ export class Scanner {
   }
 
   async #du(paths: readonly string[]): Promise<Map<string, number>> {
-    const cli = this.#deps.queueCli ? this.#deps.queueCli() : findQueueCli(this.#machine)
+    const cli = await (this.#deps.queueCli ? this.#deps.queueCli() : findQueueCli(askedProviders(this.#deps.moduleId)))
     const du = ['nice', '-n', '19', 'du', '-sk', ...paths]
     if (cli) {
       const queued = await this.#git([cli, 'run', '--kind', 'task', '--label', `Worktrees: sizes of ${paths.length} worktrees`, '--from', dirname(paths[0]!), '--', ...du], { cwd: dirname(paths[0]!), timeoutMs: 30 * 60_000 })
