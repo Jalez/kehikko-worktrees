@@ -68,7 +68,7 @@ beforeEach(() => {
   prs = []
   cwds = []
   machine = new Machine(join(scratch, 'machine'))
-  scanner = new Scanner({ moduleId: 'kehikot.worktrees', machine, git: runner, fetch: false, queueCli: () => null, log: () => {} })
+  scanner = new Scanner({ moduleId: 'kehikot.worktrees', machine, git: runner, fetch: false, queueCli: async () => null, log: () => {} })
 })
 
 afterEach(() => {
@@ -177,5 +177,66 @@ describe('the scan', () => {
     await scanner.measure()
     expect(machine.sizes()[open]?.bytes).toBeGreaterThan(0)
     expect(scanner.state().rows[0]?.bytes).toBeGreaterThan(0)
+  })
+
+  /** A scanner over one worktree, with `cli` found; every `du` it ran is in `ran`, and the queue answers `queued`. */
+  const measured = async (cli: (() => Promise<string | null>) | undefined, queued: string) => {
+    const open = worktree('open', false)
+    machine.setAuto(false)
+    const ran: string[][] = []
+    const watched: Runner = async (argv, options) => {
+      if (!argv.includes('du')) return runner(argv, options)
+      ran.push([...argv])
+      return { ok: true, out: argv[0] === '/q/cli' ? queued : `7\t${open}`, why: '' }
+    }
+    scanner = new Scanner({ moduleId: 'kehikot.worktrees', machine, git: watched, fetch: false, ...(cli ? { queueCli: cli } : {}), log: () => {} })
+    scanner.know(project)
+    await scanner.scan()
+    await scanner.measure()
+    return { open, ran, bytes: machine.sizes()[open]?.bytes }
+  }
+
+  test('sizes are measured through the work queue’s program when one is found', async () => {
+    const { ran, bytes } = await measured(async () => '/q/cli', `5\t${join(scratch, 'app-worktrees', 'open')}`)
+    expect(ran).toHaveLength(1)
+    expect(ran[0]!.slice(0, 2)).toEqual(['/q/cli', 'run'])
+    expect(bytes).toBe(5 * 1024)
+  })
+
+  test('with no queue found they are measured here', async () => {
+    const { ran, bytes } = await measured(async () => null, '')
+    expect(ran.map((argv) => argv[0])).toEqual(['nice'])
+    expect(bytes).toBe(7 * 1024)
+  })
+
+  test('by default the host is asked who provides the work queue; with no host they are measured here', async () => {
+    const was = { fetch: globalThis.fetch, origins: process.env.KEHIKOT_ORIGINS }
+    const program = join(scratch, 'program')
+    writeFileSync(program, '')
+    const provider = { module: 'someone.line', name: 'Any', descriptor: { name: 'Any', run: { test: 'x -- {command}' }, cli: program } }
+    process.env.KEHIKOT_ORIGINS = 'http://127.0.0.1:1'
+    globalThis.fetch = (async () => Response.json({ ok: true, data: { providers: [provider] } })) as unknown as typeof fetch
+    try {
+      expect((await measured(undefined, '')).ran[0]![0]).toBe(program)
+      globalThis.fetch = (async () => {
+        throw new Error('away')
+      }) as unknown as typeof fetch
+      machine.setSizes({})
+      const again: string[][] = []
+      const here = new Scanner({ moduleId: 'kehikot.worktrees', machine, git: async (argv, options) => (argv.includes('du') ? (again.push([...argv]), { ok: true, out: '', why: '' }) : runner(argv, options)), fetch: false, log: () => {} })
+      await here.scan()
+      await here.measure()
+      expect(again.map((argv) => argv[0])).toEqual(['nice'])
+    } finally {
+      globalThis.fetch = was.fetch
+      if (was.origins === undefined) delete process.env.KEHIKOT_ORIGINS
+      else process.env.KEHIKOT_ORIGINS = was.origins
+    }
+  })
+
+  test('a queue whose answer holds no sizes leaves them to be measured here', async () => {
+    const { ran, bytes } = await measured(async () => '/q/cli', 'unknown option')
+    expect(ran.map((argv) => argv[0])).toEqual(['/q/cli', 'nice'])
+    expect(bytes).toBe(7 * 1024)
   })
 })

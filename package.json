@@ -1,6 +1,6 @@
 {
   "name": "kehikko-worktrees",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "type": "module",
   "description": "Worktrees, a module a Kehikot host frames: every git worktree of your projects, what each takes on the disk and where its pull request stands, cleaned up once its work is merged, and agents kept working in worktrees.",

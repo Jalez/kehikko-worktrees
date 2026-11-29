@@ -12,7 +12,7 @@ let scratch = ''
 const opened: string[] = []
 beforeAll(() => {
   scratch = mkdtempSync(join(tmpdir(), 'worktrees-doors-'))
-  SERVER.scanner = new Scanner({ moduleId: 'kehikot.worktrees', machine: new Machine(scratch), fetch: false, queueCli: () => null, log: () => {} })
+  SERVER.scanner = new Scanner({ moduleId: 'kehikot.worktrees', machine: new Machine(scratch), fetch: false, queueCli: async () => null, log: () => {} })
   SERVER.open = (path) => opened.push(path)
 })
 afterAll(() => rmSync(scratch, { recursive: true, force: true }))

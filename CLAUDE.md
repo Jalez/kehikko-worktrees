@@ -10,7 +10,8 @@ A Kehikot module. The guide is the protocol's
 | `manifest.ts` | Who it is, its guards (edit guard on main checkouts and installed modules; `bun run register`), `agentSays`. |
 | `worktrees/rule.ts` | THE RULE (reclaimable, kept and why, active) and every sentence. Pure. |
 | `worktrees/git.ts` | Reading git, `gh`/`glab`, `lsof`, `du` output. Never changes a repository. |
-| `worktrees/scan.ts` | The scan, sizes (throttled, through Queue's CLI when present), removals, the automatic cleanup. |
+| `worktrees/scan.ts` | The scan, sizes (throttled, through the work queue's CLI when a module provides one), removals, the automatic cleanup. |
+| `worktrees/workQueue.ts` | Finds that CLI: `services.find` for `work.queue`, asked of the host by the server; only an absolute path to a file is run. |
 | `worktrees/machine.ts` | The only writer: the machine folder (settings, sizes, projects, removal log) and one marker per project. |
 | `doors.ts` | `/healthz`, `/mcp` (read-only `worktrees`), the page's `/api/*` (writes carry the ticket). |
 | `src/` | The page: `header.ts` (both rows), `glance.ts` (chart data), `view/charts.tsx`, `view/list.tsx`. |
