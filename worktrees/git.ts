@@ -4,7 +4,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 
 import { personEnv } from 'kehikot-module-protocol/serve'
 
-import { isAgent, type Busy, type Change, type Facts } from './rule.ts'
+import { baseOf, isAgent, stateOf, type Busy, type Change, type Facts, type Made } from './rule.ts'
 
 /**
  * Reading git, the forges and the processes. Everything here runs a program as an argv (never a
@@ -266,6 +266,7 @@ export async function factsOf(
   change: Change | null,
   cwds: ReadonlyArray<{ pid: number; command: string; cwd: string }>,
   git: Runner = run,
+  made: Made | null = null,
 ): Promise<Facts | null> {
   const status = await git(['git', '-C', entry.path, 'status', '--porcelain=v1', '-unormal'], { timeoutMs: 60_000 })
   if (!status.ok) return null
@@ -273,8 +274,8 @@ export async function factsOf(
   const counted = await git(['git', '-C', entry.path, 'rev-list', '--count', 'HEAD', '--not', '--remotes'])
   const unpushed = counted.ok ? Number(counted.out) || 0 : 1
   let contained = false
-  if (change?.state === 'merged') {
-    contained = (await git(['git', '-C', where.repo, 'merge-base', '--is-ancestor', entry.head, `refs/remotes/origin/${change.base}`])).ok
+  if (stateOf({ change, made }) === 'merged') {
+    contained = (await git(['git', '-C', where.repo, 'merge-base', '--is-ancestor', entry.head, `refs/remotes/origin/${baseOf({ change, made })}`])).ok
   }
   const committed = await git(['git', '-C', entry.path, 'log', '-1', '--format=%ct'])
   const gitDir = gitDirOf(entry.path)
@@ -299,6 +300,7 @@ export async function factsOf(
     busy: busyIn(entry.path, cwds),
     change,
     contained,
+    made,
   }
 }
 

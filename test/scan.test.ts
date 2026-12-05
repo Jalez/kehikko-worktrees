@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
+import type { MadeCheckout } from 'kehikot-module-protocol'
+
 import { run, type Runner } from '../worktrees/git.ts'
 import { Machine } from '../worktrees/machine.ts'
 import { Scanner } from '../worktrees/scan.ts'
@@ -18,6 +20,13 @@ let project = ''
 let origin = ''
 let prs: Array<{ number: number; state: string; headRefName: string; baseRefName: string }> = []
 let cwds: Array<{ pid: number; command: string; cwd: string }> = []
+/** What the stand-in host says it made (`checkouts.list`); null: the host does not say. */
+let madeList: MadeCheckout[] | null = []
+
+/** The host made this worktree: listed by `checkouts.list` with what the tracker says. */
+function kehikot(path: string, branch: string, extra: Partial<MadeCheckout> = {}): void {
+  madeList = [...(madeList ?? []), { space: [branch], spaceName: branch, repository: '.', folder: path, branch, main: project, head: null, merged: null, base: null, change: null, madeAt: 1, finished: false, ...extra }]
+}
 
 const sh = (cwd: string, ...args: string[]) => {
   const done = spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
@@ -32,8 +41,9 @@ const runner: Runner = async (argv, options) => {
   return run(argv, options)
 }
 
-function worktree(branch: string, merge: boolean): string {
+function worktree(branch: string, merge: boolean, made = true): string {
   const path = join(scratch, 'app-worktrees', branch)
+  if (made) kehikot(path, branch)
   sh(project, 'worktree', 'add', '-q', path, '-b', branch, 'origin/main')
   writeFileSync(join(path, `${branch}.txt`), branch)
   sh(path, 'add', '.')
@@ -67,8 +77,10 @@ beforeEach(() => {
   sh(project, 'remote', 'set-url', 'origin', origin)
   prs = []
   cwds = []
+  madeList = []
   machine = new Machine(join(scratch, 'machine'))
-  scanner = new Scanner({ moduleId: 'kehikot.worktrees', machine, git: runner, fetch: false, queueCli: async () => null, log: () => {} })
+  machine.setWaitHours(0)
+  scanner = new Scanner({ moduleId: 'kehikot.worktrees', machine, git: runner, fetch: false, queueCli: async () => null, log: () => {}, made: async () => madeList })
 })
 
 afterEach(() => {
@@ -189,7 +201,7 @@ describe('the scan', () => {
       ran.push([...argv])
       return { ok: true, out: argv[0] === '/q/cli' ? queued : `7\t${open}`, why: '' }
     }
-    scanner = new Scanner({ moduleId: 'kehikot.worktrees', machine, git: watched, fetch: false, ...(cli ? { queueCli: cli } : {}), log: () => {} })
+    scanner = new Scanner({ moduleId: 'kehikot.worktrees', machine, git: watched, fetch: false, ...(cli ? { queueCli: cli } : {}), log: () => {}, made: async () => madeList })
     scanner.know(project)
     await scanner.scan()
     await scanner.measure()
@@ -238,5 +250,224 @@ describe('the scan', () => {
     const { ran, bytes } = await measured(async () => '/q/cli', 'unknown option')
     expect(ran.map((argv) => argv[0])).toEqual(['/q/cli', 'nice'])
     expect(bytes).toBe(7 * 1024)
+  })
+})
+
+describe('only what Kehikot made, and only when nothing would be lost', () => {
+  const said = (path: string) => scanner.state().rows.find((row) => row.path === path)?.kept
+
+  test('a worktree Kehikot did not make is listed and never removed: not by itself, not on Clean up, not on Remove', async () => {
+    const foreign = worktree('foreign', true, false)
+    prs = [{ number: 1, state: 'MERGED', headRefName: 'foreign', baseRefName: 'main' }]
+    scanner.know(project)
+    await scanner.scan()
+    expect(existsSync(foreign)).toBe(true)
+    expect(said(foreign)).toBe('Kehikot did not make it, so it is never removed here')
+    expect((await scanner.cleanMerged('person')).removed).toHaveLength(0)
+    expect((await scanner.remove(foreign, 'person')).ok).toBe(false)
+    expect(existsSync(foreign)).toBe(true)
+    expect(sh(project, 'branch', '--list', 'foreign')).toContain('foreign')
+  })
+
+  test('a host that does not say what it made: nothing is removed by itself', async () => {
+    const clean = worktree('clean', true)
+    madeList = null
+    prs = [{ number: 1, state: 'MERGED', headRefName: 'clean', baseRefName: 'main' }]
+    scanner.know(project)
+    await scanner.scan()
+    expect(existsSync(clean)).toBe(true)
+  })
+
+  /** A branch squash-merged into main: its commits are not in main's history. */
+  function squashed(branch: string): { path: string; tip: string } {
+    const path = worktree(branch, false)
+    sh(project, 'fetch', '-q', 'origin')
+    sh(project, 'merge', '-q', '--squash', `origin/${branch}`)
+    sh(project, 'commit', '-qm', `squash ${branch}`)
+    sh(project, 'push', '-q', 'origin', 'main')
+    sh(project, 'fetch', '-q', 'origin')
+    return { path, tip: sh(path, 'rev-parse', 'HEAD') }
+  }
+
+  test('a squash merge counts when the tracker says merged and its recorded head is the local HEAD', async () => {
+    const { path, tip } = squashed('squash')
+    madeList = madeList!.map((one) => (one.branch === 'squash' ? { ...one, merged: true, head: tip, base: 'main' } : one))
+    scanner.know(project)
+    await scanner.scan()
+    expect(existsSync(path)).toBe(false)
+    expect(sh(project, 'branch', '--list', 'squash')).toBe('')
+  })
+
+  test('a squash merge whose recorded head is not the local HEAD is kept', async () => {
+    const { path } = squashed('later')
+    /* A commit after the change merged, pushed so nothing else keeps it. */
+    writeFileSync(join(path, 'after.txt'), 'after')
+    sh(path, 'add', '.')
+    sh(path, 'commit', '-qm', 'after the merge')
+    sh(path, 'push', '-q', 'origin', 'later')
+    const recorded = sh(path, 'rev-parse', 'HEAD~1')
+    madeList = madeList!.map((one) => (one.branch === 'later' ? { ...one, merged: true, head: recorded, base: 'main' } : one))
+    scanner.know(project)
+    await scanner.scan()
+    expect(existsSync(path)).toBe(true)
+    expect(said(path)).toBe('its last commit is not in main')
+  })
+
+  test('the automatic cleanup waits for the quiet time the person set', async () => {
+    const clean = worktree('clean', true)
+    prs = [{ number: 1, state: 'MERGED', headRefName: 'clean', baseRefName: 'main' }]
+    machine.setWaitHours(24)
+    scanner.know(project)
+    await scanner.scan()
+    expect(existsSync(clean)).toBe(true)
+    machine.setWaitHours(0)
+    await scanner.cleanMerged('auto')
+    expect(existsSync(clean)).toBe(false)
+  })
+
+  test('a person’s Remove keeps an untracked file and a commit on no remote', async () => {
+    const open = worktree('open', false)
+    machine.setAuto(false)
+    scanner.know(project)
+    await scanner.scan()
+    writeFileSync(join(open, 'new.txt'), 'new')
+    expect((await scanner.remove(open, 'person')).ok).toBe(false)
+    sh(open, 'add', '.')
+    sh(open, 'commit', '-qm', 'not pushed')
+    const refused = await scanner.remove(open, 'person')
+    expect(refused).toEqual({ ok: false, why: 'kept: 1 commit is not pushed' })
+    expect(existsSync(open)).toBe(true)
+  })
+})
+
+describe('the host’s ask', () => {
+  const ask = (path: string, branch: string, why: 'finish' | 'remove' = 'finish') => scanner.removeAsked({ why, folder: path, project, branch, main: project })
+
+  test('Finish removes the folder and its local branch when nothing would be lost; Remove keeps the branch', async () => {
+    const one = worktree('one', false)
+    const two = worktree('two', false)
+    expect(await ask(one, 'one')).toMatchObject({ outcome: 'removed', branchDeleted: true })
+    expect(existsSync(one)).toBe(false)
+    expect(sh(project, 'branch', '--list', 'one')).toBe('')
+    expect(await ask(two, 'two', 'remove')).toMatchObject({ outcome: 'removed', branchDeleted: false })
+    expect(sh(project, 'branch', '--list', 'two')).toContain('two')
+    expect(machine.removals().map((r) => r.by)).toEqual(['kehikot', 'kehikot'])
+  })
+
+  test('dirty, untracked, unpushed, a program inside and locked are each kept, with why', async () => {
+    const dirty = worktree('dirty', false)
+    writeFileSync(join(dirty, 'README'), 'changed')
+    const untracked = worktree('untracked', false)
+    writeFileSync(join(untracked, 'new.txt'), 'x')
+    const unpushed = worktree('unpushed', false)
+    writeFileSync(join(unpushed, 'more.txt'), 'x')
+    sh(unpushed, 'add', '.')
+    sh(unpushed, 'commit', '-qm', 'local')
+    const busy = worktree('busy', false)
+    cwds = [{ pid: 7, command: 'opencode', cwd: busy }]
+    const locked = worktree('locked', false)
+    sh(project, 'worktree', 'lock', locked)
+    expect(await ask(dirty, 'dirty')).toMatchObject({ outcome: 'kept', why: '1 file has uncommitted changes.' })
+    expect(await ask(untracked, 'untracked')).toMatchObject({ outcome: 'kept', why: '1 untracked file.' })
+    expect(await ask(unpushed, 'unpushed')).toMatchObject({ outcome: 'kept', why: '1 commit is not pushed.' })
+    expect(await ask(busy, 'busy')).toMatchObject({ outcome: 'kept', why: 'an agent session (opencode) works in it.' })
+    expect(await ask(locked, 'locked')).toMatchObject({ outcome: 'kept', why: 'it is locked.' })
+    for (const path of [dirty, untracked, unpushed, busy, locked]) expect(existsSync(path)).toBe(true)
+    expect(sh(project, 'branch', '--list', 'unpushed')).toContain('unpushed')
+  })
+
+  test('not on the branch named, a main checkout, or not there: never removed', async () => {
+    const one = worktree('one', false)
+    expect((await ask(one, 'other')).outcome).toBe('kept')
+    expect((await scanner.removeAsked({ why: 'finish', folder: project, project, branch: 'main', main: project })).outcome).toBe('kept')
+    expect((await ask(join(scratch, 'app-worktrees', 'nothing'), 'nothing')).outcome).toBe('gone')
+    expect(existsSync(one)).toBe(true)
+    expect(existsSync(project)).toBe(true)
+  })
+})
+
+describe('a folder Kehikot stopped using', () => {
+  let trashed: string[] = []
+  const keeper = () => new Scanner({ moduleId: 'kehikot.worktrees', machine, git: runner, fetch: false, queueCli: async () => null, log: () => {}, made: async () => madeList, trash: async (dir) => (trashed.push(dir), { ok: true }) })
+  const clone = (name: string): string => {
+    const dir = join(scratch, name)
+    sh(scratch, 'clone', '-q', origin, dir)
+    return dir
+  }
+  beforeEach(() => {
+    trashed = []
+  })
+
+  test('goes to the Trash when nothing in it would be lost', async () => {
+    const dir = clone('mod')
+    expect(await keeper().removeAsked({ why: 'unused', folder: dir })).toMatchObject({ outcome: 'removed' })
+    expect(trashed).toEqual([dir])
+  })
+
+  test('is kept with changes, untracked files, unpushed commits, or a program inside it', async () => {
+    const dirty = clone('dirty')
+    writeFileSync(join(dirty, 'README'), 'changed')
+    const untracked = clone('untracked')
+    writeFileSync(join(untracked, 'new.txt'), 'x')
+    const unpushed = clone('unpushed')
+    writeFileSync(join(unpushed, 'more.txt'), 'x')
+    sh(unpushed, 'add', '.')
+    sh(unpushed, 'commit', '-qm', 'local')
+    const busy = clone('busy')
+    cwds = [{ pid: 3, command: 'node', cwd: join(busy, 'src') }]
+    /* A commit on a branch that is not checked out, on no remote. */
+    const elsewhere = clone('elsewhere')
+    sh(elsewhere, 'checkout', '-q', '-b', 'side')
+    writeFileSync(join(elsewhere, 'side.txt'), 'x')
+    sh(elsewhere, 'add', '.')
+    sh(elsewhere, 'commit', '-qm', 'side')
+    sh(elsewhere, 'checkout', '-q', 'main')
+    const s = keeper()
+    for (const dir of [dirty, untracked, unpushed, busy, elsewhere]) expect((await s.removeAsked({ why: 'unused', folder: dir })).outcome).toBe('kept')
+    expect(trashed).toEqual([])
+  })
+
+  test('a worktrees folder beside it is kept while any worktree in it has something to lose', async () => {
+    const one = worktree('one', false, false)
+    writeFileSync(join(one, 'new.txt'), 'x')
+    const beside = join(scratch, 'app-worktrees')
+    expect((await keeper().removeAsked({ why: 'unused', folder: beside })).outcome).toBe('kept')
+    rmSync(join(one, 'new.txt'))
+    expect((await keeper().removeAsked({ why: 'unused', folder: beside })).outcome).toBe('removed')
+  })
+})
+
+describe('idle folders’ packages', () => {
+  test('an idle worktree Kehikot made loses its ignored node_modules, never a tracked or untracked file', async () => {
+    const idle = worktree('idle', false)
+    mkdirSync(join(idle, 'node_modules'))
+    writeFileSync(join(idle, 'node_modules', 'x.js'), '1')
+    writeFileSync(join(idle, 'notes.txt'), 'mine')
+    const tracked = worktree('tracked', false)
+    mkdirSync(join(tracked, 'node_modules'))
+    writeFileSync(join(tracked, 'node_modules', 'kept.js'), '1')
+    sh(tracked, 'add', '-f', 'node_modules/kept.js')
+    sh(tracked, 'commit', '-qm', 'vendored')
+    sh(tracked, 'push', '-q', 'origin', 'tracked')
+    const foreign = worktree('foreign', false, false)
+    mkdirSync(join(foreign, 'node_modules'))
+    /* Packages git does not ignore here are untracked files: never touched. */
+    const unignored = worktree('unignored', false)
+    writeFileSync(join(unignored, '.gitignore'), '')
+    sh(unignored, 'commit', '-qam', 'ignore nothing')
+    sh(unignored, 'push', '-q', 'origin', 'unignored')
+    mkdirSync(join(unignored, 'node_modules'))
+    writeFileSync(join(unignored, 'node_modules', 'mine.js'), '1')
+    prs = ['idle', 'tracked', 'foreign', 'unignored'].map((b, i) => ({ number: i + 1, state: 'OPEN', headRefName: b, baseRefName: 'main' }))
+    const later = new Scanner({ moduleId: 'kehikot.worktrees', machine, git: runner, fetch: false, queueCli: async () => null, log: () => {}, made: async () => madeList, now: () => Date.now() + 15 * 86_400_000 })
+    later.know(project)
+    await later.scan()
+    expect(existsSync(join(idle, 'node_modules'))).toBe(false)
+    expect(readFileSync(join(idle, 'notes.txt'), 'utf8')).toBe('mine')
+    expect(existsSync(join(tracked, 'node_modules', 'kept.js'))).toBe(true)
+    expect(existsSync(join(foreign, 'node_modules'))).toBe(true)
+    expect(existsSync(join(unignored, 'node_modules', 'mine.js'))).toBe(true)
+    expect(existsSync(idle)).toBe(true)
+    later.stop()
   })
 })

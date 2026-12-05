@@ -14,6 +14,14 @@ import { BY, type By } from './glance.ts'
  */
 
 export const AUTO_LABEL = 'Clean up merged worktrees automatically'
+/** How long a merged worktree has to be quiet before the automatic cleanup removes it: the person's choice. */
+export const WAIT_SAID: Record<string, { hours: number; label: string }> = {
+  now: { hours: 0, label: 'At once' },
+  hour: { hours: 1, label: 'After an hour' },
+  day: { hours: 24, label: 'After a day' },
+  week: { hours: 168, label: 'After a week' },
+}
+const waitId = (hours: number): string => Object.entries(WAIT_SAID).find(([, one]) => one.hours === hours)?.[0] ?? 'hour'
 export const BY_SAID: Record<By, string> = { project: 'By project', repo: 'By repository' }
 
 export interface Rows {
@@ -25,6 +33,7 @@ export function headerItems({ state, by }: Rows): HeaderItem[] {
   const scanning = Boolean(state?.scanning || state?.measuring)
   return headerItemsSchema.parse([
     { kind: 'toggle', id: 'auto', label: AUTO_LABEL, checked: state?.auto ?? true },
+    { kind: 'switch', id: 'wait', label: 'Remove', options: Object.entries(WAIT_SAID).map(([id, one]) => ({ id, label: one.label })), value: waitId(state?.waitHours ?? 1) },
     { kind: 'switch', id: 'by', label: 'Group', agents: true, options: BY.map((one) => ({ id: one, label: BY_SAID[one] })), value: by },
     { kind: 'run', id: 'scan', label: 'Rescan', icon: 'refresh', agents: true, state: scanning ? 'busy' : 'idle' },
     { kind: 'run', id: 'prune', label: 'Prune', state: 'idle' },
@@ -61,11 +70,12 @@ export function footerItems(state: State | null): FooterItem[] {
   return footerItemsSchema.parse(items)
 }
 
-export type Pressed = { auto: boolean } | { by: By } | { scan: true } | { prune: true } | { clean: true }
+export type Pressed = { auto: boolean } | { wait: number } | { by: By } | { scan: true } | { prune: true } | { clean: true }
 
 /** What a press asks for, or a sentence saying why it was not taken. */
 export function pressed(item: string, value: unknown): Pressed | string {
   if (item === 'auto') return typeof value === 'boolean' ? { auto: value } : 'The automatic cleanup is on or off.'
+  if (item === 'wait') return typeof value === 'string' && Object.hasOwn(WAIT_SAID, value) ? { wait: WAIT_SAID[value]!.hours } : 'Remove at once, after an hour, a day or a week.'
   if (item === 'by') return (BY as readonly unknown[]).includes(value) ? { by: value as By } : 'Group by project or by repository.'
   if (item === 'scan') return { scan: true }
   if (item === 'prune') return { prune: true }

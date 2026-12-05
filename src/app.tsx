@@ -39,6 +39,7 @@ export function App() {
       if (typeof said === 'string') return said
       if ('by' in said) setBy(said.by)
       else if ('auto' in said) void act('auto', { on: said.auto })
+      else if ('wait' in said) void act('wait', { hours: said.wait })
       else if ('scan' in said) void act('scan')
       else if ('prune' in said) void act('prune')
       else void act('clean')

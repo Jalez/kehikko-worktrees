@@ -18,7 +18,7 @@ export interface Worktrees {
   problem: string | null
   /** What the last act came to, in a sentence. */
   said: string | null
-  act(path: 'scan' | 'clean' | 'prune' | 'auto' | 'remove' | 'open' | 'here', body?: Record<string, unknown>): Promise<void>
+  act(path: 'scan' | 'clean' | 'prune' | 'auto' | 'wait' | 'remove' | 'open' | 'here', body?: Record<string, unknown>): Promise<void>
 }
 
 type Reply = { ok?: boolean; error?: string; said?: string; removed?: unknown[]; kept?: Array<{ path: string; why: string }>; repos?: number }

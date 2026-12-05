@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } fr
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-import { moduleFile } from 'kehikot-module-protocol'
+import { CHECKOUT_DEFAULTS, moduleFile } from 'kehikot-module-protocol'
 
 import type { Removal } from './rule.ts'
 
@@ -44,8 +44,12 @@ function writeJson(dir: string, name: string, value: unknown): void {
   renameSync(temporary, file)
 }
 
-/** The automatic cleanup is on by default. */
-export const AUTO_DEFAULT = true
+/** The automatic cleanup is on by default (protocol 2.127.0 `CHECKOUT_DEFAULTS`). */
+export const AUTO_DEFAULT = CHECKOUT_DEFAULTS.auto
+/** …and removes a merged worktree once nothing happened in it for this many hours. */
+export const WAIT_DEFAULT = CHECKOUT_DEFAULTS.waitHours
+/** The waits the person can pick, hours: at once, an hour, a day, a week. */
+export const WAITS = [0, 1, 24, 168] as const
 
 export class Machine {
   readonly dir: string
@@ -61,6 +65,16 @@ export class Machine {
   setAuto(on: boolean): void {
     const read = (readJson(join(this.dir, 'settings.json')) as Record<string, unknown> | null) ?? {}
     writeJson(this.dir, 'settings.json', { ...read, auto: on })
+  }
+
+  waitHours(): number {
+    const read = readJson(join(this.dir, 'settings.json')) as { waitHours?: unknown } | null
+    return (WAITS as readonly unknown[]).includes(read?.waitHours) ? (read!.waitHours as number) : WAIT_DEFAULT
+  }
+
+  setWaitHours(hours: number): void {
+    const read = (readJson(join(this.dir, 'settings.json')) as Record<string, unknown> | null) ?? {}
+    writeJson(this.dir, 'settings.json', { ...read, waitHours: hours })
   }
 
   sizes(): Record<string, { bytes: number; at: number }> {

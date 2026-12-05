@@ -1,9 +1,11 @@
 import { spawn } from 'node:child_process'
 
-import { askHost, establishBuild, mintTicket, refuseTicket, watchKnownProjects, type Reply } from 'kehikot-module-protocol/serve'
+import { checkoutRemoveParams, checkoutSizesParams } from 'kehikot-module-protocol'
+import { askHost, establishBuild, mintTicket, refuseTicket, vouchCaller, vouchHost, watchKnownProjects, type Before, type Reply } from 'kehikot-module-protocol/serve'
 
 import { ID, MANIFEST, VERSION } from './manifest.ts'
 import { agoSaid, bytesSaid, changeSaid, readoutSaid, totalsOf, type State } from './worktrees/rule.ts'
+import { WAITS } from './worktrees/machine.ts'
 import { Scanner } from './worktrees/scan.ts'
 
 /**
@@ -40,6 +42,11 @@ export function scanner(): Scanner {
     moduleId: ID,
     tell: async (project, place, text) => {
       await askHost('messages.tell', { to: { place }, body: text, kind: 'note' }, { module: ID, project })
+    },
+    /* Which worktrees Kehikot made (protocol 2.127.0): only those are ever removed. */
+    made: async (project) => {
+      const said = await askHost('checkouts.list', {}, { module: ID, project })
+      return said.ok ? said.data.checkouts : null
     },
   })
   SERVER.scanner = made
@@ -173,12 +180,51 @@ export async function answer(method: string, path: string, _query: URLSearchPara
     SERVER.open(target)
     return ok({ ok: true })
   }
+  if (path === '/api/wait') {
+    if (!(WAITS as readonly unknown[]).includes(body?.hours)) return bad(`The wait is one of ${WAITS.join(', ')} hours.`)
+    s.setWaitHours(body!.hours as number)
+    return ok({ ok: true })
+  }
   if (path === '/api/auto') {
     if (typeof body?.on !== 'boolean') return bad('The automatic cleanup is on or off.')
     s.setAuto(body.on)
     return ok({ ok: true })
   }
   return bad('Not here.', 404)
+}
+
+/* ------------------------------------------------------------------ *
+ * `checkouts.keeper` (protocol 2.127.0): the host's ask, and sizes for other modules.
+ * ------------------------------------------------------------------ */
+
+export const KEEPER_REMOVE = '/api/keeper/remove'
+export const KEEPER_SIZES = '/api/keeper/sizes'
+
+/** Who may ask: the host for a removal (`vouchHost`), another module's server for sizes (`vouchCaller`). The tests put their own. */
+export const VOUCH = { host: vouchHost, caller: vouchCaller }
+
+const said = (body: unknown, status = 200) => Response.json(body, { status })
+
+/**
+ * Asked before the doors: it needs the request's headers. A removal is ONLY the host's, posted as its own on the
+ * person's press; no page, agent or other module can ask one. Sizes are read-only, for another module's server.
+ */
+export const keeperDoor: Before = async (request, { url }) => {
+  if (url.pathname !== KEEPER_REMOVE && url.pathname !== KEEPER_SIZES) return undefined
+  if (request.method !== 'POST') return said({ ok: false, error: 'POST.' }, 405)
+  const headers = Object.fromEntries(request.headers.entries())
+  if (url.pathname === KEEPER_REMOVE) {
+    const vouched = await VOUCH.host(headers)
+    if (!vouched.ok) return said({ ok: false, error: vouched.why }, 403)
+    const asked = checkoutRemoveParams.safeParse(await request.json().catch(() => null))
+    if (!asked.success) return said({ ok: false, error: 'A removal is { why, folder, project, branch, main }, or { why: "unused", folder }.' }, 400)
+    return said(await scanner().removeAsked(asked.data))
+  }
+  const vouched = await VOUCH.caller(headers)
+  if (!vouched.ok) return said({ ok: false, error: vouched.why }, 403)
+  const asked = checkoutSizesParams.safeParse(await request.json().catch(() => null))
+  if (!asked.success) return said({ ok: false, error: 'Sizes are asked for one project: { project }.' }, 400)
+  return said({ checkouts: scanner().sizesOf(asked.data.project) })
 }
 
 export { MANIFEST }

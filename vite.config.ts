@@ -2,10 +2,10 @@ import { resolve } from 'node:path'
 
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { doors, serves } from 'kehikot-module-protocol/serve'
+import { beforeDoors, doors, serves } from 'kehikot-module-protocol/serve'
 import { defineConfig, type Plugin } from 'vite'
 
-import { BUILD, MANIFEST, TICKET, answer, ours, scanner } from './doors.ts'
+import { BUILD, MANIFEST, TICKET, answer, keeperDoor, ours, scanner } from './doors.ts'
 import { ID, PREFERRED_PORT } from './manifest.ts'
 
 /** Scanning, and the automatic cleanup, start with the server, not with a page. */
@@ -33,6 +33,8 @@ export default defineConfig({
   plugins: [
     serves({ id: ID, prefer: PREFERRED_PORT }),
     scanning(),
+    /* The host's ask to remove, and sizes for other modules: they need the request's headers (`keeperDoor`). */
+    beforeDoors(keeperDoor),
     doors({
       manifest: MANIFEST,
       answer,
