@@ -11,6 +11,31 @@
       },
       {
         "kind": "switch",
+        "id": "wait",
+        "label": "Remove",
+        "agents": false,
+        "options": [
+          {
+            "id": "now",
+            "label": "At once"
+          },
+          {
+            "id": "hour",
+            "label": "After an hour"
+          },
+          {
+            "id": "day",
+            "label": "After a day"
+          },
+          {
+            "id": "week",
+            "label": "After a week"
+          }
+        ],
+        "value": "hour"
+      },
+      {
+        "kind": "switch",
         "id": "by",
         "label": "Group",
         "agents": true,
@@ -83,6 +108,31 @@
         "label": "Clean up merged worktrees automatically",
         "agents": false,
         "checked": true
+      },
+      {
+        "kind": "switch",
+        "id": "wait",
+        "label": "Remove",
+        "agents": false,
+        "options": [
+          {
+            "id": "now",
+            "label": "At once"
+          },
+          {
+            "id": "hour",
+            "label": "After an hour"
+          },
+          {
+            "id": "day",
+            "label": "After a day"
+          },
+          {
+            "id": "week",
+            "label": "After a week"
+          }
+        ],
+        "value": "hour"
       },
       {
         "kind": "switch",

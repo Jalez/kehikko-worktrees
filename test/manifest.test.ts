@@ -14,7 +14,7 @@ describe('the manifest', () => {
     expect(MANIFEST.tags).toEqual(['worktrees', 'git', 'agents', 'disk'])
     expect(MANIFEST.agentSays).toContain('git worktree add')
     expect(MANIFEST.absentSays).toBeTruthy()
-    expect(MANIFEST.declares?.uses).toEqual(['agents:message', 'state:keep', 'services:read'])
+    expect(MANIFEST.declares?.uses).toEqual(['agents:message', 'state:keep', 'services:read', 'checkouts:read'])
   })
 
   test('the edit guard refuses a main checkout and an installed copy, and lets a worktree through', () => {

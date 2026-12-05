@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { agoSaid, bytesSaid, decide, freedSaid, isAgent, keptSaid, readoutSaid, toldSaid, totalsOf, type Facts, type Row } from '../worktrees/rule.ts'
+import { agoSaid, bytesSaid, decide, unsafe, freedSaid, isAgent, keptSaid, readoutSaid, toldSaid, totalsOf, type Facts, type Made, type Row } from '../worktrees/rule.ts'
 
 export function facts(extra: Partial<Facts> = {}): Facts {
   return {
@@ -17,9 +17,13 @@ export function facts(extra: Partial<Facts> = {}): Facts {
     busy: null,
     change: { sign: '#', number: 12, state: 'merged', base: 'main' },
     contained: true,
+    made: MADE,
     ...extra,
   }
 }
+
+/** What the host says of a worktree Kehikot made, its change merged. */
+export const MADE: Made = { space: ['auth'], spaceName: 'Auth', merged: true, head: null, base: 'main', finished: false }
 
 describe('the rule', () => {
   test('merged, contained, clean, pushed and idle is reclaimable', () => {
@@ -27,8 +31,10 @@ describe('the rule', () => {
   })
 
   test('an open request or none is active', () => {
-    expect(decide(facts({ change: null })).group).toBe('active')
-    expect(decide(facts({ change: { sign: '#', number: 1, state: 'open', base: 'main' } })).group).toBe('active')
+    /* The host knows no change for it, and neither does the forge. */
+    const unknown = { ...MADE, merged: null }
+    expect(decide(facts({ change: null, made: unknown })).group).toBe('active')
+    expect(decide(facts({ change: { sign: '#', number: 1, state: 'open', base: 'main' }, made: unknown })).group).toBe('active')
   })
 
   test('every condition keeps it, with its reason', () => {
@@ -43,7 +49,37 @@ describe('the rule', () => {
     expect(said({ unpushed: 3 })).toBe('3 commits are not pushed')
     expect(said({ busy: { pid: 9, command: 'claude', agent: true } })).toBe('an agent session (claude) works in it')
     expect(said({ busy: { pid: 9, command: 'vim', agent: false } })).toBe('vim (pid 9) works in it')
-    expect(said({ change: { sign: '!', number: 4, state: 'closed', base: 'main' } })).toBe('MR !4 was closed without merging')
+    expect(said({ change: { sign: '!', number: 4, state: 'closed', base: 'main' }, made: { ...MADE, merged: null } })).toBe('MR !4 was closed without merging')
+  })
+
+  test('a worktree Kehikot did not make is never reclaimable, however merged and clean', () => {
+    expect(decide(facts({ made: null }))).toEqual({ group: 'kept', kept: { kind: 'foreign' } })
+    expect(keptSaid({ kind: 'foreign' })).toBe('Kehikot did not make it, so it is never removed here')
+    /* Its open request still says active: listed like any other. */
+    expect(decide(facts({ made: null, change: { sign: '#', number: 1, state: 'open', base: 'main' } })).group).toBe('active')
+  })
+
+  test('a squash or rebase merge counts when the tracker says merged and its recorded head is the local HEAD', () => {
+    const sha = 'd'.repeat(40)
+    expect(decide(facts({ contained: false, head: sha, made: { ...MADE, head: sha } }))).toEqual({ group: 'reclaimable' })
+  })
+
+  test('a squash merge whose recorded head is not the local HEAD is kept', () => {
+    expect(decide(facts({ contained: false, head: 'e'.repeat(40), made: { ...MADE, head: 'd'.repeat(40) } })).group).toBe('kept')
+    expect(decide(facts({ contained: false, head: 'e'.repeat(40), made: { ...MADE, head: null } })).group).toBe('kept')
+  })
+
+  test('the host’s merged word counts with no request the forge knows', () => {
+    expect(decide(facts({ change: null }))).toEqual({ group: 'reclaimable' })
+    expect(decide(facts({ change: null, made: { ...MADE, merged: null } })).group).toBe('active')
+  })
+
+  test('SAFETY keeps it whatever is merged: dirty, untracked, unpushed, a program, locked', () => {
+    for (const extra of [{ dirty: 1 }, { untracked: 1 }, { unpushed: 1 }, { busy: { pid: 1, command: 'codex', agent: true } }, { locked: true }] as Partial<Facts>[]) {
+      expect(unsafe(facts(extra))).not.toBeNull()
+      expect(decide(facts(extra)).group).toBe('kept')
+    }
+    expect(unsafe(facts())).toBeNull()
   })
 
   test('agent CLIs are told from other programs', () => {
@@ -62,7 +98,7 @@ describe('the words', () => {
   })
 
   test('the readout and totals', () => {
-    const row = (group: Row['group'], bytes: number | null): Row => ({ path: `/x/${Math.random()}`, repo: '/x', project: '/x', branch: 'b', changedAt: 0, bytes, measuredAt: null, change: null, dirty: 0, untracked: 0, unpushed: 0, busy: null, group, kept: null })
+    const row = (group: Row['group'], bytes: number | null): Row => ({ path: `/x/${Math.random()}`, repo: '/x', project: '/x', branch: 'b', changedAt: 0, bytes, measuredAt: null, change: null, dirty: 0, untracked: 0, unpushed: 0, busy: null, group, kept: null, space: null })
     const totals = totalsOf([row('reclaimable', 1024 ** 3), row('kept', 1024 ** 3), row('active', null)])
     expect(totals.count).toBe(3)
     expect(totals.unmeasured).toBe(1)

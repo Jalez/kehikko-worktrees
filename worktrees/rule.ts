@@ -13,18 +13,23 @@
  *
  * A worktree is RECLAIMABLE only when all of these hold:
  *
- *  1. its branch's pull or merge request is merged;
- *  2. its HEAD is contained in the branch the request was merged into, as last fetched
- *     (`git merge-base --is-ancestor HEAD origin/<target>`);
- *  3. no tracked file has changes and nothing is untracked (ignored files do not count);
- *  4. no commit of it is on no remote (`git rev-list HEAD --not --remotes`);
- *  5. it is not locked;
- *  6. no running process — an agent session above all — has its working directory inside it.
+ *  0. KEHIKOT MADE IT: the host lists it (`checkouts.list`, protocol 2.127.0). Any other worktree is
+ *     listed, kept as "not Kehikot's", and never removed — by itself, on a press, or on anyone's ask;
+ *  1. its work is merged (`mergedCheckout`): the tracker says its change is merged, and either its
+ *     HEAD is in the branch it was merged into, as last fetched (`git merge-base --is-ancestor`), or
+ *     the head the tracker recorded is exactly its HEAD (a squash or a rebase merge);
+ *  2. no tracked file has changes and nothing is untracked (ignored files do not count);
+ *  3. no commit of it is on no remote (`git rev-list HEAD --not --remotes`);
+ *  4. it is not locked;
+ *  5. no running process — an agent session above all — has its working directory inside it.
  *
  * Otherwise it is KEPT with the first reason that holds (`keptSaid`), or ACTIVE when its request is
- * open or it has none. "Remove" on one row asks the person and goes through `git worktree remove`
- * too, so git itself refuses a worktree with changes.
+ * open or it has none. 2 to 5 are SAFETY (`unsafe`): they hold for every removal, the person's own
+ * Remove and the host's ask (Finish, Remove on the Inbox's line) included, so a removal never loses
+ * work. Removal is never an agent's: no tool and no `agents: true` item removes.
  */
+
+import { mergedCheckout } from 'kehikot-module-protocol'
 
 /** A pull (`#`) or merge (`!`) request whose head is a worktree's branch. */
 export interface Change {
@@ -75,13 +80,29 @@ export interface Facts {
   changedAt: number
   busy: Busy | null
   change: Change | null
-  /** HEAD is contained in `origin/<change.base>`; false without a merged change. */
+  /** HEAD is contained in `origin/<base>`; false without a merged change. */
   contained: boolean
+  /** What the host says of it when Kehikot made it (`checkouts.list`); null for a worktree it did not make. */
+  made: Made | null
+}
+
+/** What the host says of a worktree it made (protocol 2.127.0 `MadeCheckout`), as the rule reads it. */
+export interface Made {
+  space: string[]
+  spaceName: string
+  /** What the tracker says of its change; null when no change is known for its branch. */
+  merged: boolean | null
+  /** The head the tracker recorded for that change. */
+  head: string | null
+  /** The branch it was merged into, when the tracker said. */
+  base: string | null
+  finished: boolean
 }
 
 export type Group = 'reclaimable' | 'kept' | 'active'
 
 export type Kept =
+  | { kind: 'foreign' }
   | { kind: 'not-contained'; base: string }
   | { kind: 'locked' }
   | { kind: 'dirty'; count: number }
@@ -92,18 +113,34 @@ export type Kept =
 
 export type Decision = { group: 'reclaimable' } | { group: 'kept'; kept: Kept } | { group: 'active' }
 
+/** What the tracker says of its work: the host's word for one Kehikot made, else the forge's request. */
+export function stateOf(facts: Pick<Facts, 'change' | 'made'>): 'open' | 'merged' | 'closed' | null {
+  if (facts.made?.merged === true) return 'merged'
+  return facts.change?.state ?? null
+}
+
+/** The branch its change went into: the host's word, else the request's. */
+export const baseOf = (facts: Pick<Facts, 'change' | 'made'>): string => facts.made?.base ?? facts.change?.base ?? 'main'
+
+/** SAFETY: why removing it now would lose something or pull a folder from under a program, or null. Every removal holds to it. */
+export function unsafe(facts: Pick<Facts, 'locked' | 'dirty' | 'untracked' | 'unpushed' | 'busy'>): Kept | null {
+  if (facts.locked) return { kind: 'locked' }
+  if (facts.dirty > 0) return { kind: 'dirty', count: facts.dirty }
+  if (facts.untracked > 0) return { kind: 'untracked', count: facts.untracked }
+  if (facts.unpushed > 0) return { kind: 'unpushed', count: facts.unpushed }
+  if (facts.busy) return { kind: 'busy', busy: facts.busy }
+  return null
+}
+
 /** THE RULE (see the top of this file). */
 export function decide(facts: Facts): Decision {
-  const change = facts.change
-  if (!change || change.state === 'open') return { group: 'active' }
-  if (change.state === 'closed') return { group: 'kept', kept: { kind: 'closed', sign: change.sign, number: change.number } }
-  if (!facts.contained) return { group: 'kept', kept: { kind: 'not-contained', base: change.base } }
-  if (facts.locked) return { group: 'kept', kept: { kind: 'locked' } }
-  if (facts.dirty > 0) return { group: 'kept', kept: { kind: 'dirty', count: facts.dirty } }
-  if (facts.untracked > 0) return { group: 'kept', kept: { kind: 'untracked', count: facts.untracked } }
-  if (facts.unpushed > 0) return { group: 'kept', kept: { kind: 'unpushed', count: facts.unpushed } }
-  if (facts.busy) return { group: 'kept', kept: { kind: 'busy', busy: facts.busy } }
-  return { group: 'reclaimable' }
+  const state = stateOf(facts)
+  if (state === null || state === 'open') return { group: 'active' }
+  if (state === 'closed') return { group: 'kept', kept: { kind: 'closed', sign: facts.change?.sign ?? '#', number: facts.change?.number ?? 0 } }
+  if (!facts.made) return { group: 'kept', kept: { kind: 'foreign' } }
+  if (!mergedCheckout({ merged: true, head: facts.made.head, localHead: facts.head, contained: facts.contained })) return { group: 'kept', kept: { kind: 'not-contained', base: baseOf(facts) } }
+  const kept = unsafe(facts)
+  return kept ? { group: 'kept', kept } : { group: 'reclaimable' }
 }
 
 /* ------------------------------------------------------------------ *
@@ -116,6 +153,8 @@ export const requestWord = (sign: '#' | '!') => (sign === '!' ? 'MR' : 'PR')
 /** Why a worktree is kept, as a clause after "kept: ". */
 export function keptSaid(kept: Kept): string {
   switch (kept.kind) {
+    case 'foreign':
+      return 'Kehikot did not make it, so it is never removed here'
     case 'not-contained':
       return `its last commit is not in ${kept.base}`
     case 'locked':
@@ -199,6 +238,8 @@ export interface Row {
   group: Group
   /** "kept: …" without the "kept: ", for a kept one. */
   kept: string | null
+  /** The space Kehikot made it for, by its names; null for a worktree Kehikot did not make. */
+  space: string | null
 }
 
 export interface Removal {
@@ -207,8 +248,8 @@ export interface Removal {
   repo: string
   branch: string | null
   bytes: number | null
-  /** `auto` for the automatic cleanup, `person` for a press. */
-  by: 'auto' | 'person'
+  /** `auto` for the automatic cleanup, `person` for a press here, `kehikot` for the person's press in Kehikot (Finish, Remove, unused folders). */
+  by: 'auto' | 'person' | 'kehikot'
   branchDeleted: boolean
   change: Change | null
 }
@@ -220,6 +261,8 @@ export interface State {
   measuring: boolean
   /** Whether the automatic cleanup is on, on this computer. */
   auto: boolean
+  /** How long nothing has to have happened in a merged worktree before the automatic cleanup removes it, hours. */
+  waitHours: number
   projects: string[]
   rows: Row[]
   /** Sentences about what could not be read (a fetch, a forge). */

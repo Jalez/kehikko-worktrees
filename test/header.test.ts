@@ -4,16 +4,20 @@ import { rowsAdvice } from 'kehikot-module-protocol'
 import { AUTO_LABEL, footerItems, headerItems, pressed } from '../src/header.ts'
 import type { Row, State } from '../worktrees/rule.ts'
 
-const row = (group: Row['group'], bytes: number): Row => ({ path: `/w/${group}${bytes}`, repo: '/r', project: '/r', branch: 'b', changedAt: 0, bytes, measuredAt: 1, change: null, dirty: 0, untracked: 0, unpushed: 0, busy: null, group, kept: group === 'kept' ? 'it is locked' : null })
-export const STATE: State = { at: 1, scanning: false, measuring: false, auto: true, projects: ['/r'], notes: [], removed: [], rows: [row('reclaimable', 3 * 1024 ** 3), row('kept', 1024 ** 3), row('active', 2 * 1024 ** 3)] }
+const row = (group: Row['group'], bytes: number): Row => ({ path: `/w/${group}${bytes}`, repo: '/r', project: '/r', branch: 'b', changedAt: 0, bytes, measuredAt: 1, change: null, dirty: 0, untracked: 0, unpushed: 0, busy: null, group, kept: group === 'kept' ? 'it is locked' : null, space: null })
+export const STATE: State = { at: 1, scanning: false, measuring: false, auto: true, waitHours: 1, projects: ['/r'], notes: [], removed: [], rows: [row('reclaimable', 3 * 1024 ** 3), row('kept', 1024 ** 3), row('active', 2 * 1024 ** 3)] }
 
 describe('the header', () => {
   test('the toggle, on by default, the grouping, Rescan and Prune', () => {
     const items = headerItems({ state: null, by: 'project' })
-    expect(items.map((one) => one.id)).toEqual(['auto', 'by', 'scan', 'prune'])
+    expect(items.map((one) => one.id)).toEqual(['auto', 'wait', 'by', 'scan', 'prune'])
     expect(items[0]).toMatchObject({ kind: 'toggle', label: AUTO_LABEL, checked: true })
     expect(items.filter((one) => one.agents).map((one) => one.id)).toEqual(['by', 'scan'])
-    expect(headerItems({ state: { ...STATE, measuring: true }, by: 'repo' })[2]).toMatchObject({ id: 'scan', state: 'busy' })
+    expect(headerItems({ state: { ...STATE, measuring: true }, by: 'repo' })[3]).toMatchObject({ id: 'scan', state: 'busy' })
+    /* The wait is the person's, never an agent's, and says the one kept. */
+    expect(headerItems({ state: { ...STATE, waitHours: 24 }, by: 'repo' })[1]).toMatchObject({ kind: 'switch', id: 'wait', value: 'day' })
+    expect(pressed('wait', 'week')).toEqual({ wait: 168 })
+    expect(typeof pressed('wait', 'month')).toBe('string')
   })
 })
 

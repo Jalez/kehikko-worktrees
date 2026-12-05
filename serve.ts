@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { run } from 'kehikot-module-protocol/run'
 
-import { BUILD, MANIFEST, TICKET, answer, ours, scanner } from './doors.ts'
+import { BUILD, MANIFEST, TICKET, answer, keeperDoor, ours, scanner } from './doors.ts'
 import { ID, PREFERRED_PORT } from './manifest.ts'
 
 /**
@@ -13,7 +13,7 @@ import { ID, PREFERRED_PORT } from './manifest.ts'
  * protocol's `run` exactly as `doors()` mounts them on Vite. A build that is not this checkout's is
  * never served: `run` answers the page with a 503 saying which commit each is, and what to run.
  */
-await run({ id: ID, prefer: PREFERRED_PORT, dir: import.meta.dirname, manifest: MANIFEST, answer, build: BUILD, ticket: TICKET, ours, onStop: () => scanner().stop() })
+await run({ id: ID, prefer: PREFERRED_PORT, dir: import.meta.dirname, manifest: MANIFEST, answer, build: BUILD, ticket: TICKET, ours, before: keeperDoor, onStop: () => scanner().stop() })
 
 /* Scanning, and the automatic cleanup, start with the server, not with a page. */
 scanner()
