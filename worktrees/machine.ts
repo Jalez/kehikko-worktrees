@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 import { CHECKOUT_DEFAULTS, moduleFile } from 'kehikot-module-protocol'
-import { adoptRootFolder, projectOnTree } from 'kehikot-module-protocol/serve'
+import { rootModuleSpace } from 'kehikot-module-protocol/serve'
 
 import type { Removal } from './rule.ts'
 
@@ -123,12 +123,12 @@ export class Machine {
 /**
  * Mark a project as one this module was shown, so `projects.mine` names it after a restart. The mark is the whole
  * project's: once the host has moved the project to the tree of spaces it is Root's (`.kehikot/modules/worktrees/`),
- * the flat folder moved in once and kept (`adoptRootFolder`); before that, the flat `.kehikot/worktrees/`.
+ * the flat folder moved in once and kept; before that, the flat `.kehikot/worktrees/` (the protocol's `rootModuleSpace`).
  */
 export function markProject(project: string, now: number, moduleId: string): void {
-  const space = projectOnTree(project) ? [] : undefined
-  if (space && adoptRootFolder(project, moduleId).outcome === 'refused') return
-  const file = moduleFile(project, moduleId, 'seen', space)
+  const at = rootModuleSpace(project, moduleId)
+  if (at === null || 'refused' in at) return
+  const file = moduleFile(project, moduleId, 'seen', at.space)
   if (!file) return
   try {
     mkdirSync(dirname(file), { recursive: true })
