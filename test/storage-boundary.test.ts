@@ -47,6 +47,6 @@ describe('the storage boundary', () => {
   test('only machine.ts writes files: its machine folder, and one marker per project through moduleFile', () => {
     const written = sources(ROOT).filter((path) => /\b(?:writeFileSync|appendFileSync|Bun\.write|mkdirSync)\(/.test(readFileSync(path, 'utf8')))
     expect(written.map((path) => relative(ROOT, path))).toEqual(['worktrees/machine.ts'])
-    expect(readFileSync(join(ROOT, 'worktrees/machine.ts'), 'utf8')).toContain("moduleFile(project, moduleId, 'seen')")
+    expect(readFileSync(join(ROOT, 'worktrees/machine.ts'), 'utf8')).toContain("moduleFile(project, moduleId, 'seen', at.space)")
   })
 })

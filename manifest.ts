@@ -65,8 +65,9 @@ export const MANIFEST: Manifest = manifestSchema.parse({
   name: 'Worktrees',
   icon: 'lucide:git-branch',
   version: VERSION,
-  /* It keeps one marker file per project (`seen.json`); everything else is this computer's. */
-  dataVersion: 1,
+  /* It keeps one marker file per project (`seen.json`); everything else is this computer's.
+     2: on the tree of spaces, the marker is Root's (`markProject`). */
+  dataVersion: 2,
   summary: 'Every git worktree of your projects with the disk it takes and its pull request, cleaned up once merged, and agents kept working in worktrees.',
   tags: ['worktrees', 'git', 'agents', 'disk'],
   guidance:
