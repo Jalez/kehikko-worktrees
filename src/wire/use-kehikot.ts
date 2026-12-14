@@ -13,7 +13,8 @@ import { ID } from '../../manifest.ts'
  * The kept view keeps the scroll and the Group switch per container; never the automatic cleanup,
  * which is this computer's setting, kept by the server.
  */
-export type Host = Pick<ProtocolHost, 'where' | 'projectPath' | 'theme' | 'header'> &
+export type Host = Partial<Pick<ProtocolHost, 'drawsHeader' | 'headerPressed'>> &
+  Pick<ProtocolHost, 'where' | 'projectPath' | 'theme' | 'header'> &
   Partial<Pick<ProtocolHost, 'kept' | 'remember' | 'footer' | 'drawsFooter' | 'ready' | 'epic' | 'kehikko' | 'visible'>>
 
 export type Live = Host & Pick<ProtocolHost, 'kept' | 'remember' | 'read'>
