@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PressValue } from 'kehikot-module-protocol'
 import { Cover, coverFor, useKept, useServerStanding } from 'kehikot-module-protocol/client/react'
 
-import { HeaderMenus } from '@/components/header-menus'
+import { HeaderFallback, headerFallbackShows } from 'kehikot-module-protocol/client/header-fallback'
 import { Button } from '@/components/ui/button'
 import { cleanSaid } from '../worktrees/rule.ts'
 import { BY, type By } from '@/glance'
@@ -89,10 +89,10 @@ export function Screen({ host, worktrees, by, onPress = () => {}, now: given, bo
 
   return (
     <div data-kehikot-page className="flex h-screen min-w-0 flex-col text-sm">
-      {host.where === 'unhosted' ? (
+      {headerFallbackShows(host, { whileListening: false }) ? (
         <header className="flex min-h-9 shrink-0 items-center gap-2 border-b px-2">
           <span className="text-xs font-medium">Worktrees</span>
-          <HeaderMenus items={items} onPress={onPress} />
+          <HeaderFallback host={host} items={items} onPress={onPress} align="left" className="relative shrink-0" />
         </header>
       ) : null}
       <main key={again} ref={area} data-kehikot-scroll className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-auto" data-level={level}>

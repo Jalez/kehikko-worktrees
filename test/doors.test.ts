@@ -73,7 +73,7 @@ describe('the doors', () => {
 })
 
 describe('checkouts.keeper', () => {
-  const post = (path: string, body: unknown) => keeperDoor(new Request(`http://127.0.0.1:1${path}`, { method: 'POST', body: JSON.stringify(body) }), { asker: 'program', url: new URL(`http://127.0.0.1:1${path}`), ticket: null })
+  const post = (path: string, body: unknown) => keeperDoor(new Request(`http://127.0.0.1:1${path}`, { method: 'POST', body: JSON.stringify(body) }), { asker: 'program', url: new URL(`http://127.0.0.1:1${path}`), ticket: null, secret: true, session: true })
   const was = { ...VOUCH }
   afterAll(() => Object.assign(VOUCH, was))
 
