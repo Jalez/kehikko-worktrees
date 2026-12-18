@@ -35,7 +35,8 @@ export const HELP = {
       title: 'How to use it',
       points: [
         'Only worktrees Kehikot made for a space are ever removed. Any other worktree is listed, with what it takes, and never touched.',
-        'Clean up merged worktrees automatically (in the header, on unless you turn it off) removes one once its change is merged (a squash or rebase merge counts when the merged commit is exactly its last one), it has no changes or untracked files, nothing unpushed, nothing running in it and it is not locked, and it has been quiet for the wait you pick (Remove: at once, after an hour, a day or a week). Anything else is listed as kept, with the reason.',
+        'Clean up merged worktrees automatically is on by default in the header. Under Remove, choose how long a worktree must be quiet after a merge. You can choose immediate removal or wait an hour, a day or a week.',
+        'For a squash or rebase merge, the merged commit must match the worktree’s last commit. Cleanup skips locked worktrees and those with running processes, local changes, untracked files or unpushed commits. Each kept worktree shows why.',
         'Clean up merged in the footer does the same now. Remove on a row removes that one worktree after you confirm, only when nothing in it would be lost.',
         'Finish on a space in Kehikot, Remove on its quiet-work line and Move unused folders to the Trash all ask Worktrees, which removes only when nothing would be lost and says why otherwise.',
         'A worktree Kehikot made that has been quiet for two weeks may lose its ignored node_modules, which one install brings back; never a tracked or untracked file.',
