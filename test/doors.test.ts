@@ -1,3 +1,4 @@
+import { journeys } from '../behaviour/steps.ts'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,6 +8,8 @@ import { KEEPER_REMOVE, KEEPER_SIZES, MANIFEST, SERVER, TICKET, VOUCH, answer, k
 import { Machine } from '../worktrees/machine.ts'
 import { Scanner } from '../worktrees/scan.ts'
 import type { State } from '../worktrees/rule.ts'
+
+const { journey, runJourneys } = journeys('doors.test.ts.feature')
 
 let scratch = ''
 const opened: string[] = []
@@ -33,14 +36,18 @@ describe('the doors', () => {
     }
   })
 
-  test('the toggle is kept on this computer', async () => {
-    expect((await answer('POST', '/api/auto', q, { on: false }, TICKET))?.status).toBe(200)
+  journey('I toggle automatic cleanup', 'this machine remembers my choice', async function* () {
+    const observed = (await answer('POST', '/api/auto', q, { on: false }, TICKET))?.status
+    yield
+    expect(observed).toBe(200)
     expect(((await answer('GET', '/api/state', q, null, null))?.body as State).auto).toBe(false)
     expect((await answer('POST', '/api/auto', q, { on: 'yes' }, TICKET))?.status).toBe(400)
   })
 
-  test('open only opens a worktree the scan found', async () => {
-    expect((await answer('POST', '/api/open', q, { path: '/etc' }, TICKET))?.status).toBe(400)
+  journey('I open a worktree', 'only a scanned worktree can open', async function* () {
+    const observed = (await answer('POST', '/api/open', q, { path: '/etc' }, TICKET))?.status
+    yield
+    expect(observed).toBe(400)
     expect(opened).toEqual([])
   })
 
@@ -53,7 +60,7 @@ describe('the doors', () => {
     expect(JSON.stringify(remove?.body)).toContain('isError')
   })
 
-  test('worktreesSaid lists rows with their group and reason', () => {
+  journey('an agent lists worktrees', 'the report includes group information', function* () {
     const state: State = {
       at: Date.now(),
       scanning: false,
@@ -66,6 +73,7 @@ describe('the doors', () => {
       rows: [{ path: '/p-w/x', repo: '/p', project: '/p', branch: 'x', changedAt: Date.now(), bytes: 2048, measuredAt: 1, change: { sign: '#', number: 3, state: 'merged', base: 'main' }, dirty: 1, untracked: 0, unpushed: 0, busy: null, group: 'kept', kept: '1 file has uncommitted changes', space: 'Auth' }],
     }
     const said = worktreesSaid(state, {}, Date.now())
+    yield
     expect(said).toContain('1 worktree · 2 KB · 0 B reclaimable')
     expect(said).toContain('- x — /p-w/x — 2 KB — PR #3 merged — 1 changed — kept: 1 file has uncommitted changes')
     expect(worktreesSaid(state, { group: 'active' }, Date.now())).not.toContain('/p-w/x')
@@ -104,3 +112,5 @@ describe('checkouts.keeper', () => {
     expect(tools().map((one) => one.name)).toEqual(['worktrees'])
   })
 })
+
+runJourneys()

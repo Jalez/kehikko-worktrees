@@ -1,3 +1,4 @@
+import { journeys } from '../behaviour/steps.ts'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,6 +10,8 @@ import type { MadeCheckout } from 'kehikot-module-protocol'
 import { run, type Runner } from '../worktrees/git.ts'
 import { Machine } from '../worktrees/machine.ts'
 import { Scanner } from '../worktrees/scan.ts'
+
+const { journey, runJourneys } = journeys('scan.test.ts.feature')
 
 /**
  * The scan and the cleanup against real repositories in a scratch folder: an origin, a project's
@@ -90,7 +93,7 @@ afterEach(() => {
 
 
 describe('the scan', () => {
-  test('lists linked worktrees only, with their groups, and never the main checkout', async () => {
+  journey('I scan a project', 'linked worktrees appear without the main checkout', async function* () {
     const merged = worktree('done', true)
     const open = worktree('open', false)
     prs = [
@@ -101,6 +104,7 @@ describe('the scan', () => {
     scanner.know(project)
     await scanner.scan()
     const state = scanner.state()
+    yield
     expect(state.rows.map((row) => row.path).sort()).toEqual([merged, open].sort())
     expect(state.rows.find((row) => row.path === merged)?.group).toBe('reclaimable')
     expect(state.rows.find((row) => row.path === open)?.group).toBe('active')
@@ -144,12 +148,13 @@ describe('the scan', () => {
     expect(scanner.state().rows[0]?.kept).toBe('its last commit is not in main')
   })
 
-  test('off, nothing is removed by itself; Clean up merged removes on a press', async () => {
+  journey('I turn off automatic cleanup', 'merged worktrees wait for manual cleanup', async function* () {
     const clean = worktree('clean', true)
     prs = [{ number: 1, state: 'MERGED', headRefName: 'clean', baseRefName: 'main' }]
     machine.setAuto(false)
     scanner.know(project)
     await scanner.scan()
+    yield
     expect(existsSync(clean)).toBe(true)
     const done = await scanner.cleanMerged('person')
     expect(done.removed).toHaveLength(1)
@@ -208,8 +213,9 @@ describe('the scan', () => {
     return { open, ran, bytes: machine.sizes()[open]?.bytes }
   }
 
-  test('sizes are measured through the work queue’s program when one is found', async () => {
+  journey('I measure worktree sizes with a queue available', 'measurement uses the queue', async function* () {
     const { ran, bytes } = await measured(async () => '/q/cli', `5\t${join(scratch, 'app-worktrees', 'open')}`)
+    yield
     expect(ran).toHaveLength(1)
     expect(ran[0]!.slice(0, 2)).toEqual(['/q/cli', 'run'])
     expect(bytes).toBe(5 * 1024)
@@ -256,11 +262,12 @@ describe('the scan', () => {
 describe('only what Kehikot made, and only when nothing would be lost', () => {
   const said = (path: string) => scanner.state().rows.find((row) => row.path === path)?.kept
 
-  test('a worktree Kehikot did not make is listed and never removed: not by itself, not on Clean up, not on Remove', async () => {
+  journey('I scan worktrees created elsewhere', 'cleanup leaves them alone', async function* () {
     const foreign = worktree('foreign', true, false)
     prs = [{ number: 1, state: 'MERGED', headRefName: 'foreign', baseRefName: 'main' }]
     scanner.know(project)
     await scanner.scan()
+    yield
     expect(existsSync(foreign)).toBe(true)
     expect(said(foreign)).toBe('Kehikot did not make it, so it is never removed here')
     expect((await scanner.cleanMerged('person')).removed).toHaveLength(0)
@@ -313,24 +320,26 @@ describe('only what Kehikot made, and only when nothing would be lost', () => {
     expect(said(path)).toBe('its last commit is not in main')
   })
 
-  test('the automatic cleanup waits for the quiet time the person set', async () => {
+  journey('I configure a quiet period', 'automatic cleanup respects it', async function* () {
     const clean = worktree('clean', true)
     prs = [{ number: 1, state: 'MERGED', headRefName: 'clean', baseRefName: 'main' }]
     machine.setWaitHours(24)
     scanner.know(project)
     await scanner.scan()
+    yield
     expect(existsSync(clean)).toBe(true)
     machine.setWaitHours(0)
     await scanner.cleanMerged('auto')
     expect(existsSync(clean)).toBe(false)
   })
 
-  test('a person’s Remove keeps an untracked file and a commit on no remote', async () => {
+  journey('I request removal with unshared work', 'untracked files and local commits survive', async function* () {
     const open = worktree('open', false)
     machine.setAuto(false)
     scanner.know(project)
     await scanner.scan()
     writeFileSync(join(open, 'new.txt'), 'new')
+    yield
     expect((await scanner.remove(open, 'person')).ok).toBe(false)
     sh(open, 'add', '.')
     sh(open, 'commit', '-qm', 'not pushed')
@@ -343,9 +352,10 @@ describe('only what Kehikot made, and only when nothing would be lost', () => {
 describe('the host’s ask', () => {
   const ask = (path: string, branch: string, why: 'finish' | 'remove' = 'finish') => scanner.removeAsked({ why, folder: path, project, branch, main: project })
 
-  test('Finish removes the folder and its local branch when nothing would be lost; Remove keeps the branch', async () => {
+  journey('I finish a safe space', 'its folder and local branch are removed', async function* () {
     const one = worktree('one', false)
     const two = worktree('two', false)
+    yield
     expect(await ask(one, 'one')).toMatchObject({ outcome: 'removed', branchDeleted: true })
     expect(existsSync(one)).toBe(false)
     expect(sh(project, 'branch', '--list', 'one')).toBe('')
@@ -398,8 +408,9 @@ describe('a folder Kehikot stopped using', () => {
     trashed = []
   })
 
-  test('goes to the Trash when nothing in it would be lost', async () => {
+  journey('I retire a safe folder', 'it goes to the Trash', async function* () {
     const dir = clone('mod')
+    yield
     expect(await keeper().removeAsked({ why: 'unused', folder: dir })).toMatchObject({ outcome: 'removed' })
     expect(trashed).toEqual([dir])
   })
@@ -438,7 +449,7 @@ describe('a folder Kehikot stopped using', () => {
 })
 
 describe('idle folders’ packages', () => {
-  test('an idle worktree Kehikot made loses its ignored node_modules, never a tracked or untracked file', async () => {
+  journey('I reclaim ignored dependencies', 'tracked and untracked work survives', async function* () {
     const idle = worktree('idle', false)
     mkdirSync(join(idle, 'node_modules'))
     writeFileSync(join(idle, 'node_modules', 'x.js'), '1')
@@ -462,6 +473,7 @@ describe('idle folders’ packages', () => {
     const later = new Scanner({ moduleId: 'kehikot.worktrees', machine, git: runner, fetch: false, queueCli: async () => null, log: () => {}, made: async () => madeList, now: () => Date.now() + 15 * 86_400_000 })
     later.know(project)
     await later.scan()
+    yield
     expect(existsSync(join(idle, 'node_modules'))).toBe(false)
     expect(readFileSync(join(idle, 'notes.txt'), 'utf8')).toBe('mine')
     expect(existsSync(join(tracked, 'node_modules', 'kept.js'))).toBe(true)
@@ -471,3 +483,5 @@ describe('idle folders’ packages', () => {
     later.stop()
   })
 })
+
+runJourneys()
