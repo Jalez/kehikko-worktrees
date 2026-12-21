@@ -1,3 +1,4 @@
+import { journeys } from '../behaviour/steps.ts'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -7,6 +8,8 @@ import { levelOf, tileLayout } from '../src/view/tiles.ts'
 import type { Host } from '../src/wire/use-kehikot.ts'
 import type { Worktrees } from '../src/wire/use-worktrees.ts'
 import { STATE } from './header.test.ts'
+
+const { journey, runJourneys } = journeys('render.test.tsx.feature')
 
 let root: Root | null = null
 let at: HTMLElement | null = null
@@ -45,9 +48,10 @@ describe('sizes', () => {
     expect(page.querySelector('[data-testid="tile-share-value"]')?.textContent).toBe('3 GB reclaimable')
   })
 
-  test('a tall container: the charts, each an image of its sentence, and the list with Remove', () => {
+  journey('I expand the panel', 'charts and individual worktrees appear', function* () {
     const page = draw({ width: 700, height: 700 })
     const images = [...page.querySelectorAll('[role="img"]')].map((one) => one.getAttribute('aria-label'))
+    yield
     expect(images.some((label) => label?.startsWith('Disk by project'))).toBe(true)
     expect(images.some((label) => label?.startsWith('Of the disk worktrees take'))).toBe(true)
     expect(images.some((label) => label?.startsWith('The biggest worktrees'))).toBe(true)
@@ -55,11 +59,12 @@ describe('sizes', () => {
     expect(page.textContent).toContain('kept: it is locked')
   })
 
-  test('Remove asks again before it acts', () => {
+  journey('I press Remove', 'the panel asks for confirmation', function* () {
     const removed: string[] = []
     const page = draw({ width: 700, height: 700 }, { act: async (path, body) => void (path === 'remove' && removed.push(String(body?.path))) })
     const button = page.querySelector('button[aria-label^="Remove /w/kept"]') as HTMLButtonElement
     act(() => button.click())
+    yield
     expect(removed).toEqual([])
     const again = page.querySelector('button[aria-label^="Press again to remove /w/kept"]') as HTMLButtonElement
     act(() => again.click())
@@ -77,3 +82,5 @@ describe('sizes', () => {
     expect(page.textContent).toContain('Clean up merged (1)')
   })
 })
+
+runJourneys()
